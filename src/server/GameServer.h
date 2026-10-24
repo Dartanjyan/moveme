@@ -9,7 +9,7 @@
 
 struct ServerOpts
 {
-  bool console = false;
+  bool console = true;
 };
 
 class GameServer
@@ -26,6 +26,7 @@ private:
 
   void executeCommands();
   void processConsoleInput();
+  void print(std::string text);
 };
 
 #endif

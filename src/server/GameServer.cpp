@@ -1,11 +1,27 @@
 #include <iostream>
+#include <thread>
 #include "GameServer.h"
 #include "CommandParser.h"
+
+void GameServer::print(std::string text)
+{
+  if (opt.console)
+  {
+    std::cout << text;
+  }
+}
 
 GameServer::GameServer(ServerOpts &opt)
   : opt(opt)
 {
+  if (!opt.console)
+    std::cout << "Console is disabled.\n";
 
+  std::thread([&]{
+      processConsoleInput();
+  }).detach();
+
+  print("Server started\n");
 }
 
 void GameServer::run(std::atomic<bool> &stop)
@@ -14,11 +30,10 @@ void GameServer::run(std::atomic<bool> &stop)
 
   while (!stop.load() && running.load())
   {
-    processConsoleInput();
     executeCommands();
   }
 
-  std::cout << "Server stopped\n";
+  print("Server stopped\n");
   running.store(false);
 }
 
@@ -40,7 +55,7 @@ void GameServer::executeCommands()
         running.store(false);
         break;
       case CommandToken::SAY:
-        std::cout << cmd.args << "\n";
+        print(cmd.args + "\n");
         break;
     }
   }
@@ -48,14 +63,8 @@ void GameServer::executeCommands()
 
 void GameServer::processConsoleInput()
 {
-  if (!opt.console) 
-  {
-    std::cout << "Console is disabled\n";
-    return;
-  }
-
   std::string line;
-  while (std::getline(std::cin, line)) 
+  while (running.load() && std::getline(std::cin, line))
   {
     pushCommand(parseCommand(line));
   }

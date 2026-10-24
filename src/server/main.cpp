@@ -2,6 +2,8 @@
 #include "CommandParser.h"
 #include <atomic>
 #include <cstring>
+#include <iostream>
+#include <algorithm>
 
 ServerOpts parseArgs(int argc, char** argv);
 
@@ -20,10 +22,10 @@ ServerOpts parseArgs(int argc, char** argv)
 {
   ServerOpts options;
   for (int i = 0; i < argc; i++) {
-    if (strcmp(argv[i], "--console")) {
+    if (strcmp(argv[i], "--console") == 0) {
       options.console = true;
     }
-    else if (strcmp(argv[i], "--no-console")) {
+    else if (strcmp(argv[i], "--no-console") == 0) {
       options.console = false;
     }
   }
