@@ -1,3 +1,9 @@
+/*
+  Adding new cell id:
+    1. Add to enum CellId
+    2. Add a match case to `impl CellId`
+*/
+
 use avian2d::prelude::*;
 use bevy::{
   image::ImageSampler,
@@ -7,50 +13,124 @@ use bevy::{
 };
 
 const CELL_SIZE: f32 = 4.0;
-const SIDE: i32 = 64;
+const SIDE: u32 = 64;
 const CHUNK_SIZE: f32 = SIDE as f32 * CELL_SIZE;
 const SURFACE_Y: f32 = -332.0;
 const DIG_RADIUS: f32 = 24.0;
 
+// ----- Claude ------
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum CellId {
+  #[default]
+  Air,
+  Dirt,
+  Stone,
+}
+
+pub struct CellDef {
+  pub texture: Option<&'static str>,
+  pub hardness: Option<f32>, // None = can't be mined
+}
+
+impl CellId {
+  pub const fn def(self) -> CellDef {
+    match self {
+      Self::Air => CellDef { texture: None, hardness: None },
+      Self::Dirt => CellDef { texture: Some("dirt.png"), hardness: Some(1.0) },
+      Self::Stone => CellDef { texture: Some("stone.png"), hardness: Some(4.0) },
+    }
+  }
+}
+
+#[derive(Resource)]
+pub struct Grid {
+  pub width: u32,
+  pub height: u32,
+  pub cells: Vec<CellId>,
+}
+
+impl Grid {
+  fn new(width: u32, height: u32) -> Self {
+    Self { 
+      width,
+      height,
+      cells: (0..height)
+        .flat_map(|_| (0..width).map(move |_| CellId::default()))
+        .collect()
+    }
+  }
+
+  fn get_flat_index(&self, p: UVec2) -> Option<u64> {
+    (p.x >= 0 && p.y >= 0 && p.x < self.width && p.y < self.height)
+      .then(|| (p.y * self.width + p.x) as u64)
+  }
+
+  fn pos_from_index(&self, idx: u64) -> Option<UVec2> {
+     if idx < (self.cells.len() as u64) {
+      Some(UVec2 { x: (idx % self.width as u64) as u32, y: (idx / self.width as u64) as u32 })
+     } else {
+      None
+     }
+  }
+
+  pub fn get_id(&self, p: UVec2) -> Option<CellId> {
+    self.get_flat_index(p).map(|i| self.cells[i as usize])
+  }
+
+  pub fn set_id(&mut self, p: UVec2, kind: CellId) {
+    if let Some(i) = self.get_flat_index(p) {
+      self.cells[i as usize] = kind;
+    }
+  }
+}
+
+fn mine(grid: &mut Grid, p: UVec2, damage: f32) {
+  let Some(kind) = grid.get_id(p) else { return };
+  if kind.def().hardness.is_some_and(|h| damage >= h) {
+    grid.set_id(p, CellId::Air);
+  }
+}
+
+// ----- Claude ------
+
 #[derive(Component)]
 pub struct Terrain {
-  // Solid cells in this chunk, measured from its bottom left corner.
-  cells: Vec<IVec2>,
+  grid: Grid,
 }
 
 impl Terrain {
+  /// Create empty grid filled with Air
   fn solid() -> Self {
-    let cells = (0..SIDE)
-      .flat_map(|y| (0..SIDE).map(move |x| IVec2::new(x, y)))
-      .collect();
-    Self { cells }
+    Self { grid: Grid::new(SIDE, SIDE) }
   }
 
-  fn dig_circle(&mut self, center: Vec2, radius: f32) -> bool {
-    let before = self.cells.len();
-    self.cells.retain(|cell| {
-      let pos = (cell.as_vec2() + 0.5) * CELL_SIZE;
-      pos.distance_squared(center) > radius * radius
-    });
-    self.cells.len() != before
+  fn dig_circle(&mut self, center: Vec2, radius: f32) {
+    for i in 0..self.grid.cells.len() {
+      let Some(upos) = self.grid.pos_from_index(i as u64) else { continue; };
+      let pos = (Vec2 {x: upos.x as f32, y: upos.y as f32 } + 0.5) * CELL_SIZE;
+      if pos.distance_squared(center) <= radius * radius {
+        self.grid.cells[i] = CellId::Air;
+      }
+    }
   }
 
   fn collider(&self) -> Collider {
-    Collider::voxels(Vec2::splat(CELL_SIZE), &self.cells)
+    let positions: Vec<IVec2> = self.cells.iter().map(|cell| cell.pos).collect();
+    Collider::voxels(Vec2::splat(CELL_SIZE), &positions)
   }
 
   fn image(&self) -> Image {
     let mut pixels = vec![0; (SIDE * SIDE * 4) as usize];
     for cell in &self.cells {
       // Image rows run downwards, world Y runs upwards.
-      let depth = SIDE - 1 - cell.y;
+      let depth = SIDE - 1 - cell.pos.y;
       let color = match depth {
         0..=1 => [145, 190, 96, 255],
         2..=4 => [91, 137, 71, 255],
-        5..=8 => [139, 93, 65, 255],
+        5..=8 => [139, 93, 65, 255], //rgb(139, 93, 65)
         _ => [104, 70, 56, 255],
       };
-      let index = ((depth * SIDE + cell.x) * 4) as usize;
+      let index = ((depth * SIDE + cell.pos.x) * 4) as usize;
       pixels[index..index + 4].copy_from_slice(&color);
     }
     let mut image = Image::new(
