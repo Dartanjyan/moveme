@@ -115,19 +115,27 @@ impl Terrain {
   }
 
   fn collider(&self) -> Collider {
-    let positions: Vec<IVec2> = self.cells.iter().map(|cell| cell.pos).collect();
+    let positions: Vec<IVec2> = 
+        self.grid.cells
+        .iter()
+        .enumerate()
+        .filter(|&(i, cell)| cell != CellId::Air)
+        .map(|&(i, cell)| {
+            let Some(upos) = self.grid.pos_from_index(i) else { return; };
+        })
+        .collect();
     Collider::voxels(Vec2::splat(CELL_SIZE), &positions)
   }
 
   fn image(&self) -> Image {
     let mut pixels = vec![0; (SIDE * SIDE * 4) as usize];
-    for cell in &self.cells {
+    for cell in &self.grid.cells {
       // Image rows run downwards, world Y runs upwards.
       let depth = SIDE - 1 - cell.pos.y;
       let color = match depth {
         0..=1 => [145, 190, 96, 255],
         2..=4 => [91, 137, 71, 255],
-        5..=8 => [139, 93, 65, 255], //rgb(139, 93, 65)
+        5..=8 => [138, 93, 65, 255], //rgb(139, 93, 65)
         _ => [104, 70, 56, 255],
       };
       let index = ((depth * SIDE + cell.pos.x) * 4) as usize;
@@ -209,7 +217,7 @@ pub fn dig(
     if !terrain.dig_circle(center, dig.radius) {
       continue;
     }
-    if terrain.cells.is_empty() {
+    if terrain.grid.cells.is_empty() {
       commands.entity(entity).despawn();
     } else {
       // Removing the old collider clears contacts and wakes bodies resting on it.
